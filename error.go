@@ -16,6 +16,12 @@ var ErrExtendFailed = errors.New("redsync: failed to extend lock")
 // ErrLockAlreadyExpired is the error resulting if trying to unlock the lock which already expired.
 var ErrLockAlreadyExpired = errors.New("redsync: failed to unlock, lock was already expired")
 
+// ErrLockLost is returned by Locker.Err once the background watchdog has
+// confirmed that the lock is no longer held by this instance. A loss is only
+// reported after the ownership check fails on a quorum of nodes, so transient
+// network errors or slow nodes do not produce a false positive.
+var ErrLockLost = errors.New("redsync: lock ownership lost")
+
 // ErrTaken happens when the lock is already taken in a quorum on nodes.
 type ErrTaken struct {
 	Nodes []int

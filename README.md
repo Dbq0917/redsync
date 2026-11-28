@@ -67,6 +67,53 @@ func main() {
 }
 ```
 
+## Automatic lock-loss detection
+
+A lock can change owners while the holder is none the wiser: a network blip, a
+scheduling pause, or a process stall may let the Redis key expire and be
+re-acquired elsewhere, while the original holder keeps writing. Polling
+`Valid` from business code is easy to get wrong and expensive if done on every
+operation.
+
+`LockWatch` (and `TryLockWatch`) moves ownership maintenance into the lock
+itself. It acquires the mutex, then runs a background watchdog that:
+
+ * periodically verifies the lock value on every Redis node, and
+ * renews the lease automatically so long-lived work does not hit the expiry.
+
+The returned `Locker` exposes a context that is cancelled the moment the lock
+is confirmed lost, so the business can wind down through ordinary context
+cancellation:
+
+```go
+locker, err := mutex.LockWatch()
+if err != nil {
+    panic(err)
+}
+defer locker.Unlock()
+
+ctx := locker.Context()
+for {
+    select {
+    case <-ctx.Done():
+        // The lock was lost (locker.Err() returns redsync.ErrLockLost).
+        // Stop writing and clean up; another instance now owns the lock.
+        return ctx.Err()
+    default:
+    }
+
+    // Do work that requires the lock, threading ctx into I/O where possible.
+}
+```
+
+A loss is only declared when a quorum of nodes definitively reports that the
+lock value is gone. Nodes that cannot be reached are treated as inconclusive,
+so a transient network error or a single slow node never cancels healthy work.
+Checks run on a timer (a quarter of the lock expiry by default) rather than on
+every operation, and renewals run independently at half the expiry, so the
+watchdog adds no per-write round trips and tolerates an occasional failed
+renewal. Use `WatchOptions` to tune both intervals or disable auto-extension.
+
 ## Contributing
 
 Contributions are welcome.
